@@ -129,6 +129,11 @@ def dana():
     return login("dana@globex.test")
 
 
+@pytest.fixture(scope="module")
+def sam():
+    return login("sam@dualclients.test")
+
+
 # ---------------------------------------------------------------------------
 # Cross-tenant isolation
 # ---------------------------------------------------------------------------
@@ -268,6 +273,98 @@ def test_client_cannot_access_another_agency(carol):
     assert dashboard.status_code == 403, dashboard.text
 
 
+def test_client_file_paths_hide_internal_files(ada, carol):
+    aid = agency_id(ada, "Northwind Digital")
+    pid = project_id(ada, aid, "Website Redesign")
+    wire = task_by_title(ada, aid, pid, "Wireframes for homepage")
+
+    staff_files = client.get(
+        f"/api/v1/files/{aid}/{pid}/{wire['id']}", headers=ada
+    ).json()
+    client_files = client.get(
+        f"/api/v1/files/{aid}/{pid}/{wire['id']}", headers=carol
+    ).json()
+
+    internal_file = next(
+        item for item in staff_files if item["visibility"] == "internal"
+    )
+
+    assert all(item["visibility"] == "client_visible" for item in client_files)
+    assert internal_file["id"] not in {item["id"] for item in client_files}
+
+    download = client.get(
+        f"/api/v1/files/{aid}/{pid}/{wire['id']}/{internal_file['id']}/download",
+        headers=carol,
+    )
+    assert download.status_code == 404, download.text
+
+    review = client.post(
+        f"/api/v1/files/{aid}/{pid}/{wire['id']}/{internal_file['id']}/review",
+        headers=carol,
+        json={"status": "approved"},
+    )
+    assert review.status_code == 404, review.text
+
+    upload = client.post(
+        f"/api/v1/files/{aid}/{pid}/{wire['id']}",
+        headers=carol,
+        files={
+            "uploaded_file": (
+                "client-upload.txt",
+                b"Clients cannot upload files.",
+                "text/plain",
+            )
+        },
+        data={"visibility": "client_visible"},
+    )
+    assert upload.status_code == 403, upload.text
+
+
+def test_client_can_review_client_visible_file(ada, carol):
+    aid = agency_id(ada, "Northwind Digital")
+    pid = project_id(ada, aid, "Website Redesign")
+    wire = task_by_title(ada, aid, pid, "Wireframes for homepage")
+    file_name = f"client-review-{uuid4().hex[:8]}.txt"
+
+    upload = client.post(
+        f"/api/v1/files/{aid}/{pid}/{wire['id']}",
+        headers=ada,
+        files={
+            "uploaded_file": (file_name, b"Please review this file.", "text/plain")
+        },
+        data={"visibility": "client_visible"},
+    )
+    assert upload.status_code == 201, upload.text
+    file_id = upload.json()["id"]
+
+    visible_files = client.get(
+        f"/api/v1/files/{aid}/{pid}/{wire['id']}", headers=carol
+    ).json()
+    assert any(item["id"] == file_id for item in visible_files)
+
+    review = client.post(
+        f"/api/v1/files/{aid}/{pid}/{wire['id']}/{file_id}/review",
+        headers=carol,
+        json={"status": "approved", "note": "Approved in the portal"},
+    )
+    assert review.status_code == 200, review.text
+    assert review.json()["approval_status"] == "approved"
+
+    staff_review = client.post(
+        f"/api/v1/files/{aid}/{pid}/{wire['id']}/{file_id}/review",
+        headers=ada,
+        json={"status": "needs_changes"},
+    )
+    assert staff_review.status_code == 403, staff_review.text
+
+    reviews = client.get(
+        f"/api/v1/files/{aid}/{pid}/{wire['id']}/{file_id}/reviews",
+        headers=carol,
+    )
+    assert reviews.status_code == 200, reviews.text
+    assert any(item["status"] == "approved" for item in reviews.json())
+
+
 # ---------------------------------------------------------------------------
 # Assigned-project scoping for agency members
 # ---------------------------------------------------------------------------
@@ -304,6 +401,32 @@ def test_one_email_two_agencies(pat):
     }
     assert "Northwind Digital" in agency_names  # staff here
     assert "Brightside Studio" in client_names  # client there
+
+
+def test_same_email_can_be_client_for_two_agencies(sam):
+    profile = me(sam)
+    client_workspaces = {
+        (membership["agency_name"], membership["client_name"])
+        for membership in profile["client_memberships"]
+    }
+
+    assert ("Northwind Digital", "Acme Corp") in client_workspaces
+    assert ("Brightside Studio", "Globex") in client_workspaces
+
+    for agency_name, project_name in (
+        ("Northwind Digital", "Website Redesign"),
+        ("Brightside Studio", "Mobile App Build"),
+    ):
+        aid = agency_id(sam, agency_name)
+        pid = project_id(sam, aid, project_name)
+        listing = tasks(sam, aid, pid)
+
+        assert listing.status_code == 200, listing.text
+        assert listing.json()
+        assert all(
+            task["visibility"] == "client_visible"
+            for task in listing.json()
+        )
 
 
 def test_dual_role_client_side_is_restricted(pat, linus):

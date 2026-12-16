@@ -16,38 +16,41 @@ project's `(agency_id, project_id)`), so the database itself refuses to attach a
 row to another tenant's parent.
 
 On top of that, isolation is structural in the data-access layer: every
-repository function takes `agency_id` as a required argument and filters on it,
-and the `agency_id` always comes from the **authenticated request context**, not
-from the client. Routers expose resources under tenant-scoped paths
-(`/agencies/{agency_id}/...`), and the authorization step verifies the caller
-actually belongs to that agency (membership row, or a client contact) before any
-query runs. Guessing another tenant's ID therefore returns 404 — the row simply
-isn't visible in that scope. `tests/test_isolation.py` asserts this for reads and
-writes across two seeded agencies.
+repository function takes `agency_id` as a required argument and filters on it.
+The caller's identity comes from the authenticated session, while `agency_id`
+is a path parameter that is authorized against that user's agency membership or
+client-contact grant before tenant data is queried. Routers expose resources
+under tenant-scoped paths (for example `/tasks/{agency_id}/{project_id}`), so
+guessing another tenant's ID returns 404 or 403 — the row simply isn't visible
+in that scope. `tests/test_isolation.py` asserts this for reads and writes
+across two seeded agencies.
 
 ## How a client is blocked from internal content
 
 `tasks`, `comments` and `files` each carry a `visibility` column constrained by
 a `CHECK` to `('internal','client_visible')`. A `client_user`'s role is resolved
 from their `client_contacts` membership, and every read path filters on it —
-**not just the main board**. The repository layer applies
-`visibility = 'client_visible'` for clients in the task list, the dashboard
-counts, the comment query and the file query, and the service layer re-checks
-per-object visibility on single-object reads (e.g. downloading a file,
-posting/reading a comment) so those paths can't be reached by ID. Clients can
-comment and approve files, but task status/priority/assignee and all time
-tracking are staff-only.
+**not just the main board**. Dashboard, comment and file repositories apply
+`visibility = 'client_visible'` for clients, while the task service filters the
+project task list and the service layer re-checks per-object visibility on
+single-object reads (e.g. downloading a file, posting/reading a comment) so
+those paths can't be reached by ID. Clients can comment and approve files, but
+task status/priority/assignee, file uploads and all time tracking are staff-only.
 
 ## How identity supports one person across two agencies
 
 Identity and role are separated. A `users` row is a single global identity keyed
 by unique email and holds only credentials. Roles are *grants*: `agency_memberships
-(agency_id, user_id, role)` for staff and `client_contacts (agency_id, client_id,
-user_id)` for clients — both unique on `(agency_id, user_id)`. The same email can
-therefore be an `agency_member` at one agency and a `client_user` at another, as
-the seeded `pat@dual.test` demonstrates. Login returns a token for the *person*;
-`GET /auth/me` returns all of their workspace grants, and a workspace-scoped token
-is minted per active workspace. There is no single "role" field on the user.
+(agency_id, user_id, role)` for staff, unique on `(agency_id, user_id)`, and
+`client_contacts (agency_id, client_id, user_id)` for clients, unique on
+`(client_id, user_id)` so one person can cover multiple clients. The same email can
+therefore be an `agency_member` at one agency and a `client_user` at another —
+or a `client_user` for clients in two agencies, as the seeded accounts
+demonstrate. Login returns a token for the *person*; `GET /auth/me` returns all
+of their workspace grants. The client then selects a workspace, and every API
+request carries the selected `agency_id`, so authorization is resolved per
+request from that agency's membership or client-contact grant rather than from a
+single global role. There is no single "role" field on the user.
 
 ## Edge case I'm proud of
 

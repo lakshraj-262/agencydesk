@@ -6,9 +6,9 @@ Run with:
 
 The script is additive: it only creates rows that are missing and never
 updates or deletes existing data, so it is safe to run repeatedly against a
-development database. It provisions two isolated agencies (tenants), an
-agency member who is also a client contact for the *other* agency, a mix of
-internal/client-visible tasks, comments, time entries and file approvals.
+development database. It provisions two isolated agencies (tenants), users who
+span agency and client roles across tenants, a mix of internal/client-visible
+tasks, comments, time entries and file approvals.
 
 Every demo account uses the same password: ``AgencyDesk#2026``.
 """
@@ -358,6 +358,7 @@ def main() -> None:
         mika = get_or_create_user(db, "Mika Sato", "mika@brightside.test")
         carol = get_or_create_user(db, "Carol Danvers", "carol@acme.test")
         dana = get_or_create_user(db, "Dana Scully", "dana@globex.test")
+        sam = get_or_create_user(db, "Sam Rivera", "sam@dualclients.test")
 
         # Agency memberships
         get_or_create_membership(db, northwind.id, ada.id, "agency_admin")
@@ -373,8 +374,10 @@ def main() -> None:
         # Client contacts -- note Pat is an agency member at Northwind *and*
         # a client contact at Brightside: one identity, two tenants, two roles.
         get_or_create_client_contact(db, northwind.id, acme.id, carol.id)
+        get_or_create_client_contact(db, northwind.id, acme.id, sam.id)
         get_or_create_client_contact(db, brightside.id, globex.id, dana.id)
         get_or_create_client_contact(db, brightside.id, globex.id, pat.id)
+        get_or_create_client_contact(db, brightside.id, globex.id, sam.id)
 
         # ---------------------------------------------------------------
         # Projects
@@ -521,6 +524,18 @@ def main() -> None:
             b"Internal keyword research notes. Agency eyes only.\n",
             visibility="internal", approval_status="pending",
         )
+        get_or_create_file(
+            db, northwind.id, t_wire.id, grace.id,
+            "internal-wireframe-notes.txt",
+            b"Internal critique notes for the next wireframe round.\n",
+            visibility="internal", approval_status="pending",
+        )
+        get_or_create_file(
+            db, northwind.id, t_visual.id, pat.id,
+            "homepage-mockups.txt",
+            b"Homepage visual mockups (v1) - hero, feature grid, CTA.\n",
+            visibility="client_visible", approval_status="pending",
+        )
 
         # ---------------------------------------------------------------
         # Invitations (demonstrates the invite-race guard)
@@ -548,6 +563,7 @@ def main() -> None:
         print(f"Brightside Studio (agency admin) : linus@brightside.test")
         print(f"Brightside Studio (agency member): mika@brightside.test")
         print(f"Globex            (client user)  : dana@globex.test")
+        print(f"Both agencies     (client user)  : sam@dualclients.test")
         print("=" * 64)
         if invitation_token:
             print(f"Pending staff invitation token   : {invitation_token}")

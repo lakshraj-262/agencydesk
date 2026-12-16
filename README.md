@@ -71,10 +71,12 @@ The login screen has one-click buttons for the first three.
 | `linus@brightside.test` | Brightside Studio | agency_admin |
 | `mika@brightside.test` | Brightside Studio | agency_member |
 | `dana@globex.test` | Brightside Studio → Globex | client_user |
+| `sam@dualclients.test` | Northwind → Acme **and** Brightside → Globex | client_user in both agencies |
 
 Seeded data includes a mix of **internal** and **client-visible** tasks, an
-internal-only comment on a client-visible task, time entries, and an approved file —
-so the access-control rules can be exercised by hand.
+internal-only comment and file on client-visible work, time entries, and both
+approved and pending client-visible files — so the access-control and approval
+rules can be exercised by hand.
 
 ---
 
@@ -89,8 +91,9 @@ pytest -v
 ```
 
 They assert, among other things: cross-tenant reads are 404 for outsiders,
-client users never receive `internal` tasks/comments/files, invite resends do
-not duplicate, double-accept creates only one account, and removing a project
+client users never receive `internal` tasks/comments/files, clients can review
+client-visible files but cannot upload or review internal files, invite resends
+do not duplicate, double-accept creates only one account, and removing a project
 member unassigns their tasks.
 
 ---
