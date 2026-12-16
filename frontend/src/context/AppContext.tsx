@@ -1,0 +1,13 @@
+import React,{createContext,useContext,useEffect,useMemo,useState} from 'react';
+import {authApi} from '../api';import {api,tokenStore} from '../api/client';import type {User,Workspace} from '../types';
+interface Ctx {user:User|null;workspace:Workspace|null;workspaces:Workspace[];loading:boolean;error:string;login:(e:string,p:string)=>Promise<void>;logout:()=>Promise<void>;choose:(w:Workspace)=>void;refreshMe:()=>Promise<void>}
+const Context=createContext<Ctx|null>(null);
+const build=(u:User):Workspace[]=>[...(u.agency_memberships||[]).map(m=>({agency_id:m.agency_id,agency_name:m.agency_name,role:m.role,key:`agency:${m.agency_id}`})),...(u.client_memberships||[]).map(m=>({agency_id:m.agency_id,agency_name:m.agency_name,role:'client_user' as const,client_id:m.client_id,client_name:m.client_name,key:`client:${m.agency_id}:${m.client_id}`}))];
+export function AppProvider({children}:{children:React.ReactNode}){const [user,setUser]=useState<User|null>(null),[workspaces,setWorkspaces]=useState<Workspace[]>([]),[workspace,setWorkspace]=useState<Workspace|null>(null),[loading,setLoading]=useState(true),[error,setError]=useState('');
+ const refreshMe=async()=>{const {data}=await authApi.me();setUser(data);const ws=build(data);setWorkspaces(ws);const saved=sessionStorage.getItem('ad_workspace');const match=ws.find(w=>w.key===saved);setWorkspace(match|| (ws.length===1?ws[0]:null));};
+ useEffect(()=>{(async()=>{try{if(tokenStore.refresh()&&!tokenStore.access()){const {data}=await api.post('/auth/refresh',{refresh_token:tokenStore.refresh()});tokenStore.set(data.access_token,data.refresh_token)}if(tokenStore.access())await refreshMe()}catch{tokenStore.clear()}finally{setLoading(false)}})();const fail=()=>{setUser(null);setWorkspace(null);setWorkspaces([])};window.addEventListener('agencydesk:unauthorized',fail);return()=>window.removeEventListener('agencydesk:unauthorized',fail)},[]);
+ const login=async(email:string,password:string)=>{setError('');const {data}=await authApi.login(email,password);tokenStore.set(data.access_token,data.refresh_token);await refreshMe()};
+ const logout=async()=>{const r=tokenStore.refresh();try{if(r)await authApi.logout(r)}finally{tokenStore.clear();setUser(null);setWorkspace(null);setWorkspaces([])}};
+ const choose=(w:Workspace)=>{setWorkspace(w);sessionStorage.setItem('ad_workspace',w.key)};
+ const value=useMemo(()=>({user,workspace,workspaces,loading,error,login,logout,choose,refreshMe}),[user,workspace,workspaces,loading,error]);return <Context.Provider value={value}>{children}</Context.Provider>}
+export const useApp=()=>{const c=useContext(Context);if(!c)throw new Error('AppProvider missing');return c};

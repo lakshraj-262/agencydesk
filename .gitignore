@@ -1,0 +1,29 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# Node
+node_modules/
+dist/
+*.tsbuildinfo
+
+# Environment and local secrets
+.env
+.env.*
+!.env.example
+!.env.*.example
+*.local
+
+# Runtime uploads
+private_uploads/
+backend/private_uploads/
+
+# Archives and OS/editor files
+*.zip
+.DS_Store
+.vscode/

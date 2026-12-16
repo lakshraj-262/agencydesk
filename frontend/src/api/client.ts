@@ -1,0 +1,10 @@
+import axios, {AxiosError, InternalAxiosRequestConfig} from 'axios';
+const baseURL=import.meta.env.VITE_API_BASE_URL||'http://127.0.0.1:8000/api/v1';
+export const api=axios.create({baseURL,timeout:20000});
+let accessToken=sessionStorage.getItem('ad_access');
+let refreshToken=sessionStorage.getItem('ad_refresh');
+let refreshPromise:Promise<string|null>|null=null;
+export const tokenStore={set(access:string,refresh:string){accessToken=access;refreshToken=refresh;sessionStorage.setItem('ad_access',access);sessionStorage.setItem('ad_refresh',refresh)},clear(){accessToken=null;refreshToken=null;sessionStorage.removeItem('ad_access');sessionStorage.removeItem('ad_refresh')},access:()=>accessToken,refresh:()=>refreshToken};
+api.interceptors.request.use((config:InternalAxiosRequestConfig)=>{if(accessToken)config.headers.Authorization=`Bearer ${accessToken}`;return config});
+api.interceptors.response.use(r=>r,async(error:AxiosError)=>{const original=error.config as (InternalAxiosRequestConfig&{_retry?:boolean})|undefined;if(error.response?.status!==401||!original||original._retry||original.url?.includes('/auth/login')||original.url?.includes('/auth/refresh'))throw error;original._retry=true;if(!refreshToken){tokenStore.clear();window.dispatchEvent(new Event('agencydesk:unauthorized'));throw error}try{if(!refreshPromise){refreshPromise=(async()=>{const response=await axios.post(`${baseURL}/auth/refresh`,{refresh_token:refreshToken});const data=response.data as {access_token:string;refresh_token:string};tokenStore.set(data.access_token,data.refresh_token);return data.access_token})().finally(()=>{refreshPromise=null})}const next=await refreshPromise;if(!next)throw error;original.headers.Authorization=`Bearer ${next}`;return api(original)}catch(e){tokenStore.clear();window.dispatchEvent(new Event('agencydesk:unauthorized'));throw e}});
+export const messageOf=(e:unknown)=>{if(axios.isAxiosError(e)){const d=e.response?.data as {detail?:unknown}|undefined;return typeof d?.detail==='string'?d.detail:e.message}return e instanceof Error?e.message:'Something went wrong'};
